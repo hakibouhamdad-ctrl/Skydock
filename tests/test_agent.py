@@ -242,3 +242,15 @@ def test_qwen3_and_gemini_grid_coordinates_are_converted_to_pixels(qapp):
     run_agent(qapp, agent)
     assert fi.calls[0][1:3] == (320, 180)                      # centre d'un écran 640×360
     assert "0 to 1000" in prov.calls[0][-1].text
+
+
+def test_gemini_grid_coordinates_are_converted_to_pixels(qapp):
+    settings = Settings()
+    settings.ai.mode = "api"; settings.ai.api_provider = "gemini"
+    agent, prov, fi, *_ = build([act({"type": "click", "x": 500, "y": 500}),
+                                 act({"type": "finish", "success": False, "summary": "fin"})],
+                                settings=settings)
+    agent.model = "gemini-2.5-flash"
+    run_agent(qapp, agent)
+    assert fi.calls[0][1:3] == (320, 180)
+    assert "0 to 1000" in prov.calls[0][-1].text

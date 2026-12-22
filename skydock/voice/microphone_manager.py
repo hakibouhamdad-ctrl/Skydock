@@ -6,6 +6,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from typing import Callable, Iterator
 
 log = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ def record_utterance(stream_factory: Callable[[], Iterator[bytes]], stop: thread
                      speech_rms: float = SPEECH_RMS) -> bytes | None:
     """Enregistre jusqu'à `silence_ms` de silence après la parole, `max_s`, ou `stop`. None si rien n'a été dit."""
     chunks: list[bytes] = []
+    pre_roll: deque[bytes] = deque(maxlen=3)
     spoke_ms = silent_ms = 0
     started = time.monotonic()
     gen = stream_factory()
@@ -55,11 +57,15 @@ def record_utterance(stream_factory: Callable[[], Iterator[bytes]], stop: thread
                 on_level(min(1.0, level / 4000))
             ms = len(block) // 2 * 1000 // SAMPLE_RATE
             if level >= speech_rms:
+                if spoke_ms == 0:
+                    chunks.extend(pre_roll)
                 spoke_ms += ms; silent_ms = 0
             else:
                 silent_ms += ms
             if spoke_ms > 0:
                 chunks.append(block)
+            else:
+                pre_roll.append(block)
             if spoke_ms >= MIN_SPEECH_MS and silent_ms >= silence_ms:
                 break
             if time.monotonic() - started > max_s or (spoke_ms == 0 and time.monotonic() - started > max_s / 2):

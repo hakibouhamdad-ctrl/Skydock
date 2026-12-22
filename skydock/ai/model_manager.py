@@ -129,12 +129,12 @@ class ModelManager(QObject):
 
         def done(res, err):
             self.status.busy = False
-            ok, msg = (False, str(err)) if err is not None else res
-            if err is None or getattr(err, "kind", "") not in ("offline", "timeout", "auth"):
-                self.settings.ai.vision_verified[key] = bool(ok)     # un échec réseau n'est pas un verdict de vision
+            ok, msg = (None, str(err)) if err is not None else res
+            if ok is not None:
+                self.settings.ai.vision_verified[key] = ok
             self.status.message = msg
             self.changed.emit()
-            self.vision_checked.emit(name, bool(ok), msg)
+            self.vision_checked.emit(name, ok is True, msg)
 
         run_async(lambda: verify_vision(provider, name, timeout), done)
 

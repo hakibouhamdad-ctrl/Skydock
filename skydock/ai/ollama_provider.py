@@ -33,6 +33,7 @@ class OllamaProvider(Provider):
 
     def __init__(self, base_url: str = DEFAULT_URL) -> None:
         self.base = (base_url or DEFAULT_URL).rstrip("/")
+        self._show_cache: dict[str, dict] = {}
 
     def check(self) -> ProviderStatus:
         try:
@@ -51,11 +52,16 @@ class OllamaProvider(Provider):
         return {m.get("name", "") for m in ps.get("models", [])} | {m.get("model", "") for m in ps.get("models", [])}
 
     def describe(self, name: str) -> tuple[bool | None, str]:
-        try:
-            show = http_json(f"{self.base}/api/show", method="POST", body={"model": name}, timeout=15)
-        except ProviderError:
-            return None, ""
-        return _vision_from_show(show)
+        return _vision_from_show(self._model_show(name))
+
+    def _model_show(self, name: str) -> dict:
+        if name not in self._show_cache:
+            try:
+                self._show_cache[name] = http_json(
+                    f"{self.base}/api/show", method="POST", body={"model": name}, timeout=15)
+            except ProviderError:
+                self._show_cache[name] = {}
+        return self._show_cache[name]
 
     def list_models(self) -> list[ModelInfo]:
         tags = http_json(f"{self.base}/api/tags", timeout=6)
@@ -78,7 +84,11 @@ class OllamaProvider(Provider):
                 "messages": [{"role": m.role, "content": m.text, **({"images": [b64(i) for i in m.images]} if m.images else {})}
                              for m in messages],
                 "options": {"temperature": 0.1, "num_predict": max_tokens}}
-        if json_mode:
+        thinking = "thinking" in (self._model_show(model).get("capabilities") or [])
+        if thinking:
+            body["think"] = False
+            body["options"]["num_ctx"] = 8192
+        if json_mode and not thinking:
             body["format"] = "json"
         try:
             resp = http_json(f"{self.base}/api/chat", method="POST", body=body, timeout=timeout)
@@ -86,7 +96,8 @@ class OllamaProvider(Provider):
             if e.kind == "model":
                 raise ProviderError("model", f"Le modèle « {model} » n'est pas installé dans Ollama.") from None
             raise
-        text = (resp.get("message") or {}).get("content")
+        message = resp.get("message") or {}
+        text = message.get("content") or (message.get("thinking") if thinking else None)
         if not isinstance(text, str):
             raise ProviderError("parse", "Réponse d'Ollama sans contenu.")
         return text

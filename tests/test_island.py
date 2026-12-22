@@ -148,8 +148,9 @@ def test_controller_busy_buttons_follow_engine(qapp):
     eng.set_runner(lambda c: (gate.wait(5), "ok")[1])
     eng.submit("x"); qapp.processEvents()
     assert ctl.island._btn_stop.isEnabled() and ctl.island._btn_pause.isEnabled()
-    gate.set(); wait_until(qapp, lambda: eng.state is AgentState.SUCCESS)
-    assert ctl.island.display_state is AgentState.SUCCESS
+    gate.set()
+    assert wait_until(qapp, lambda: eng.state is AgentState.SUCCESS
+                      and ctl.island.display_state is AgentState.SUCCESS)
 
 
 def test_success_reverts_to_idle_after_notification_duration(qapp):

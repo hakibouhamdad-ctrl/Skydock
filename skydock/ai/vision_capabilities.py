@@ -54,7 +54,7 @@ def _solid_png(color: QColor, size: int = 112) -> bytes:
     return bytes(ba)
 
 
-def verify_vision(provider: Provider, model: str, timeout: float = 120.0) -> tuple[bool, str]:
+def verify_vision(provider: Provider, model: str, timeout: float = 120.0) -> tuple[bool | None, str]:
     """Test réel : on montre deux images unies de couleurs tirées au hasard et on exige les bonnes réponses."""
     names = random.sample(list(_COLORS), 2)
     for name in names:
@@ -62,7 +62,7 @@ def verify_vision(provider: Provider, model: str, timeout: float = 120.0) -> tup
             answer = provider.chat(model, [Msg("user", "What is the main color of this image? Answer with exactly one English word.",
                                                [_solid_png(_COLORS[name])])], timeout=timeout, max_tokens=16)
         except ProviderError as e:
-            return False, f"Test impossible : {e}"
+            return None, f"Test impossible : {e}"
         if name not in answer.lower():
             return False, f"Le modèle n'a pas reconnu la couleur de l'image (attendu : {name})."
     return True, "Le modèle décrit correctement des images : vision confirmée."

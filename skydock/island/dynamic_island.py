@@ -624,7 +624,12 @@ class DynamicIsland(QWidget):
         r_e = min(36.0, c.expanded_height / 2) * pct
         radius = min(r_c + (r_e - r_c) * t, min(w, h) / 2)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
+        if c.notch_mode:
+            path.moveTo(0, 0); path.lineTo(w, 0); path.lineTo(w, h - radius)
+            path.quadTo(w, h, w - radius, h); path.lineTo(radius, h)
+            path.quadTo(0, h, 0, h - radius); path.closeSubpath()
+        else:
+            path.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
         p.setPen(Qt.PenStyle.NoPen)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         p.fillPath(path, BLACK)                         # noir pur, opaque

@@ -19,7 +19,7 @@ from .states import AgentState
 log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are Skydock, an agent that operates a Windows 11 computer by looking at screenshots.
-Every turn you get the latest screenshot (origin = top-left corner, coordinates in screenshot pixels).
+Every turn you get the latest screenshot (origin = top-left corner; use the coordinate scale stated in the task message).
 Reply with ONE JSON object and nothing else:
 {"observation": "what you see that matters", "last_action_check": "worked|failed|unclear|none",
  "plan": "your next step, one short sentence", "action": { ... }}
@@ -106,6 +106,19 @@ class Agent:
         self._cursor = cursor_fn
         self._sleep = sleep
 
+    def _uses_normalized_coordinates(self) -> bool:
+        return ((self.settings.ai.mode == "ollama" and self.model.lower().startswith("qwen3"))
+                or (self.settings.ai.mode == "api" and self.settings.ai.api_provider == "gemini"))
+
+    @staticmethod
+    def _scale_normalized_coordinates(action: dict, cap: Capture) -> None:
+        for key, extent in (("x", cap.width), ("y", cap.height)):
+            if key in action:
+                try:
+                    action[key] = round(int(action[key]) * (extent - 1) / 1000)
+                except (TypeError, ValueError):
+                    pass
+
     # ------------------------------------------------------------------ utilitaires
     def _wait(self, ctx: RunContext, seconds: float) -> None:
         end = time.monotonic() + seconds
@@ -164,15 +177,21 @@ class Agent:
         last_sig, repeats = None, 0
         verify_fails = 0
         step = 0
+        normalized_coordinates = self._uses_normalized_coordinates()
+        coordinate_hint = ("\nMouse coordinates use integers from 0 to 1000 on each axis; "
+                           "0 is left/top and 1000 is right/bottom." if normalized_coordinates else "")
         while step < cfg.max_steps:
             ctx.checkpoint()
             step += 1
             ctx.progress(None, f"Étape {step}")
             title = self.executor.windows.foreground_title()
             user = Msg("user", f"TASK: {task.instruction}\nStep {step}/{cfg.max_steps}. Screenshot size: {cap.width}x{cap.height}px. "
-                               f"Active window: {title or 'unknown'}.\nResult of previous action: {feedback}", [cap.png])
+                               f"Active window: {title or 'unknown'}.{coordinate_hint}\n"
+                               f"Result of previous action: {feedback}", [cap.png])
             messages = [Msg("system", SYSTEM_PROMPT)] + history[-2 * HISTORY_TURNS:] + [user]
             plan, action = self._ask_plan(ctx, messages)
+            if normalized_coordinates:
+                self._scale_normalized_coordinates(action, cap)
             ctx.checkpoint()
             say = str(plan.get("plan") or plan.get("observation") or "")[:300]
             if say:

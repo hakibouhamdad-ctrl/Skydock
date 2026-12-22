@@ -35,7 +35,8 @@ python main.py
 ## Compiler avec GitHub Actions
 `.github/workflows/build.yml` (runner Windows) : installe, compile, **lance 120+ tests**, construit le dossier PyInstaller, lance
 `--self-test` sur l'exécutable produit, construit le portable (et le teste), construit l'installeur NSIS, puis publie
-`Skydock-Setup` (`Skydock Setup.exe`), `Skydock-Portable` (`Skydock Portable.exe`), `Skydock-folder` et les rapports d'auto-test.
+`Skydock-Setup` (`Skydock Setup.exe`), `Skydock-Portable` (`Skydock Portable.exe`), `Skydock-folder` et les rapports d'auto-test
+comme artefacts de l'exécution GitHub Actions (pas comme Release GitHub).
 Aucun Python n'est requis pour exécuter ces fichiers.
 
 ## Architecture
@@ -68,7 +69,7 @@ fermeture/réouverture de la fenêtre avec tâche en cours, assistant de démarr
 
 **Non vérifiés sur un vrai bureau Windows par le développement** (voir `docs/RECETTE_WINDOWS.md`) : `SendInput` réel et `SetCursorPos`, capture mss
 réelle, DPI et multi-écran, comportement TOPMOST/focus, zone de notification et toasts, DPAPI, démarrage avec Windows, installeur NSIS,
-empaquetage PyInstaller de faster-whisper, qualité de pilotage avec un vrai modèle vision. Le workflow GitHub Actions n'a pas encore tourné.
+empaquetage PyInstaller de faster-whisper, qualité de pilotage avec un vrai modèle vision.
 
 ## Limites connues
 - La précision des clics dépend du modèle : les petits modèles locaux se trompent souvent de coordonnées. Skydock détecte l'absence d'effet à l'écran
