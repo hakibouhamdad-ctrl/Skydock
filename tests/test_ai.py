@@ -141,3 +141,63 @@ def test_api_mode_needs_key_vision_check_and_consent(qapp, tmp_path):
         assert mm.readiness()[0]
     finally:
         srv.shutdown()
+
+
+def _server(handler):
+    class H(fs.Base):
+        def do_POST(self):
+            code, obj = handler(self.path, self._body()); self._send(code, obj)
+    return fs.start(H)
+
+
+def test_thinking_ollama_model_disables_thinking_and_format():
+    seen = []
+    def h(path, b):
+        if path == "/api/show":
+            return 200, {"capabilities": ["completion", "vision", "thinking"]}
+        seen.append(b)
+        return 200, {"message": {"content": "", "thinking": '{"ok": 1}'}}
+    srv, url = _server(h)
+    try:
+        assert OllamaProvider(url).chat("qwen3.5:4b", [Msg("user", "x")], json_mode=True) == '{"ok": 1}'
+        assert seen[0]["think"] is False and "format" not in seen[0] and seen[0]["options"]["num_ctx"] == 8192
+    finally:
+        srv.shutdown()
+
+
+def test_gemini_gets_large_budget_low_effort_and_retries_503(monkeypatch):
+    seen = []
+    def h(path, b):
+        seen.append(b)
+        if len(seen) < 3:
+            return 503, {"error": {"message": "overloaded"}}
+        return 200, {"choices": [{"message": {"content": "red"}}]}
+    srv, url = _server(h)
+    try:
+        monkeypatch.setattr(ApiProvider, "retry_delays", (0.0, 0.0, 0.0))
+        p = ApiProvider("gemini", url, lambda: "k" * 20)
+        assert p.chat("gemini-x", [Msg("user", "x")], max_tokens=16) == "red" and len(seen) == 3
+        assert seen[0]["max_tokens"] >= 4096 and seen[0]["reasoning_effort"] == "low"
+    finally:
+        srv.shutdown()
+
+
+def test_persistent_503_and_empty_answer_are_not_a_vision_verdict(qapp, tmp_path, monkeypatch):
+    mode = {"v": "503"}
+    def h(path, b):
+        if mode["v"] == "503":
+            return 503, {"error": {"message": "overloaded"}}
+        return 200, {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+    srv, url = _server(h)
+    try:
+        monkeypatch.setattr(ApiProvider, "retry_delays", (0.0,))
+        s = Settings(); s.ai.mode = "api"; s.ai.api_provider = "custom"; s.ai.api_base_url = url; s.ai.api_model = "m"
+        keys = ApiKeyStorage(tmp_path / "k.json", lambda b: b, lambda b: b); keys.set_key("custom", "abcdefgh12345")
+        mm = ModelManager(s, keys)
+        for v, expected in (("503", "surchargé"), ("empty", "vide")):
+            mode["v"] = v; got = []; mm.vision_checked.connect(lambda n, o, m: got.append(m))
+            mm.verify_vision_async(); assert wait_until(qapp, lambda: bool(got), 10)
+            assert expected in got[0] and s.ai.vision_verified == {}
+            mm.vision_checked.disconnect()
+    finally:
+        srv.shutdown()

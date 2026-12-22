@@ -234,3 +234,11 @@ def test_pause_blocks_between_steps_and_stop_cancels(qapp):
     assert len(fi.calls) <= n + 1 and eng.state is AgentState.PAUSED
     eng.stop(); assert wait_until(qapp, lambda: not eng.busy, 5)
     assert eng.tasks.get(task.id).status is TaskStatus.CANCELLED
+
+
+def test_qwen3_and_gemini_grid_coordinates_are_converted_to_pixels(qapp):
+    agent, prov, fi, *_ = build([act({"type": "click", "x": 500, "y": 500}), act({"type": "finish", "success": False, "summary": "fin"})])
+    agent.model = "qwen3.5:4b"
+    run_agent(qapp, agent)
+    assert fi.calls[0][1:3] == (320, 180)                      # centre d'un écran 640×360
+    assert "0 to 1000" in prov.calls[0][-1].text

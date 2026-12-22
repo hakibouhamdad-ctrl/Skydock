@@ -37,7 +37,7 @@ def blocks(seq):
 def test_vad_stops_after_silence_and_returns_speech_only():
     g, st = blocks([(500, 0), (600, 5000), (3000, 0)])
     pcm = mic.record_utterance(g, threading.Event(), silence_ms=800, max_s=30)
-    assert pcm is not None and 600 * 32 <= len(pcm) <= (600 + 900) * 32 + 3200
+    assert pcm is not None and 600 * 32 <= len(pcm) <= (300 + 600 + 900) * 32 + 3200
     assert st["closed"]                                    # micro relâché
 
 
@@ -113,3 +113,9 @@ def test_voice_refused_while_task_running(qapp):
     svc.error.connect(errs.append)
     assert not svc.start() and "tâche" in errs[0]
     gate.set(); wait_until(qapp, lambda: not eng.busy)
+
+
+def test_quiet_microphone_is_heard_and_first_syllable_kept():
+    g, _ = blocks([(500, 0), (600, 400), (2000, 0)])         # voix faible (ancien seuil fixe : ignorée)
+    pcm = mic.record_utterance(g, threading.Event(), silence_ms=700, max_s=30)
+    assert pcm is not None and pcm[:3200] == bytes(3200)      # du silence précède la parole : rien n'est coupé

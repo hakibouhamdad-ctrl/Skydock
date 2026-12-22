@@ -72,7 +72,7 @@ jobs:
       - name: Construire l'installeur
         shell: pwsh
         run: |
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DAPP_VERSION=0.1.0 packaging\installer.nsi
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DAPP_VERSION=0.1.3 packaging\installer.nsi
           if (-not (Test-Path "dist\Skydock Setup.exe")) { throw "Installeur non généré" }
 
       - name: Archive du dossier (zip)

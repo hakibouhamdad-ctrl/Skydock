@@ -198,3 +198,52 @@ def test_rapid_hide_show_cycles_with_animations_never_crash(qapp):
     assert wait_until(qapp, lambda: isl.isVisible() and isl.windowOpacity() > 0.99, 3)
     isl.set_user_visible(False)
     assert wait_until(qapp, lambda: not isl.isVisible(), 3)
+
+
+def test_notch_mode_sticks_to_top_with_flat_black_edge(qapp):
+    isl = make(qapp, notch_mode=True, offset_y=40)
+    assert isl.y() == 0                                              # collée au bord, malgré le décalage
+    img = render_image(isl)
+    for x in (16, isl.width() // 2, isl.width() - 17):              # bord supérieur plat et noir (hors pointes évasées)
+        assert QColor.fromRgba(img.pixel(x, 0)).alpha() > 200
+    assert QColor.fromRgba(img.pixel(1, isl.height() - 1)).alpha() == 0   # bas arrondi
+    isl.expand(focus=False); qapp.processEvents()
+    assert isl.y() == 0
+
+
+def test_collapses_when_cursor_leaves_but_not_while_typing(qapp, monkeypatch):
+    from PyQt6.QtGui import QCursor
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(5000, 5000)))
+    isl = make(qapp); isl.expand(focus=False); qapp.processEvents()
+    isl.set_input_text("un texte en cours"); isl._collapse_if_cursor_gone(); assert isl.is_expanded
+    isl._input.clear(); isl._collapse_if_cursor_gone(); assert not isl.is_expanded
+    isl.expand(focus=False); isl.show_confirmation("c", "ok ?"); isl._collapse_if_cursor_gone(); assert isl.is_expanded
+
+
+def test_collapse_on_leave_can_be_disabled(qapp, monkeypatch):
+    from PyQt6.QtGui import QCursor
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(5000, 5000)))
+    isl = make(qapp, collapse_on_leave=False); isl.expand(focus=False); isl._collapse_if_cursor_gone()
+    assert isl.is_expanded
+
+
+def test_hover_expands_without_focus_and_leaving_collapses(qapp, monkeypatch):
+    from PyQt6.QtGui import QCursor
+    pos = {"p": QPoint(5000, 5000)}
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: pos["p"]))
+    isl = make(qapp, collapse_on_leave=False)
+    pos["p"] = isl.geometry().center()
+    isl._expand_if_still_hovered(); assert isl.is_expanded and isl._hover_opened
+    pos["p"] = QPoint(5000, 5000); isl._collapse_if_cursor_gone()
+    assert not isl.is_expanded                                   # ouverte au survol → se replie au départ
+
+
+def test_hover_does_not_reopen_after_manual_collapse_and_can_be_disabled(qapp, monkeypatch):
+    from PyQt6.QtGui import QCursor
+    isl = make(qapp)
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: isl.geometry().center()))
+    isl.expand(focus=False); isl.collapse()
+    isl._expand_if_still_hovered(); assert not isl.is_expanded
+    off = make(qapp, expand_on_hover=False)
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: off.geometry().center()))
+    off._expand_if_still_hovered(); assert not off.is_expanded
