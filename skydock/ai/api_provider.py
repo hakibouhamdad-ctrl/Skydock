@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Callable
 
 from .base import ModelInfo, Msg, Provider, ProviderError, ProviderStatus, b64, http_json
@@ -20,6 +21,7 @@ PRESETS: dict[str, tuple[str, str, str]] = {
 
 class ApiProvider(Provider):
     is_local = False
+    retry_delays: tuple[float, ...] = (2.0, 5.0, 10.0)
 
     def __init__(self, preset: str, base_url: str, key_getter: Callable[[], str | None]) -> None:
         label, default_base, fmt = PRESETS.get(preset, PRESETS["custom"])
@@ -71,15 +73,19 @@ class ApiProvider(Provider):
                 msgs.append({"role": m.role, "content": parts})
             else:
                 msgs.append({"role": m.role, "content": m.text})
-        body = {"model": model, "messages": msgs, "temperature": 0.1, "max_tokens": max_tokens}
+        limit = max(max_tokens, 4096)
+        body = {"model": model, "messages": msgs, "temperature": 0.1}
+        body["max_completion_tokens" if self.key == "openai" else "max_tokens"] = limit
+        if self.key == "gemini":
+            body["reasoning_effort"] = "low"
         if json_mode:
             body["response_format"] = {"type": "json_object"}
         try:
-            resp = http_json(f"{self.base}/chat/completions", method="POST", headers=self._headers(), body=body, timeout=timeout)
+            resp = self._post(f"{self.base}/chat/completions", body, timeout)
         except ProviderError as e:
-            if json_mode and e.kind == "http":              # certains fournisseurs refusent response_format
+            if json_mode and e.kind == "http" and str(e).startswith("HTTP 400"):
                 body.pop("response_format", None)
-                resp = http_json(f"{self.base}/chat/completions", method="POST", headers=self._headers(), body=body, timeout=timeout)
+                resp = self._post(f"{self.base}/chat/completions", body, timeout)
             else:
                 raise
         try:
@@ -88,7 +94,24 @@ class ApiProvider(Provider):
             raise ProviderError("parse", "Réponse du fournisseur sans contenu exploitable.") from None
         if isinstance(content, list):
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-        return str(content or "")
+        if not str(content or "").strip():
+            reason = resp["choices"][0].get("finish_reason", "inconnue")
+            raise ProviderError("parse", f"Le modèle a renvoyé une réponse vide (fin : {reason}).")
+        return str(content)
+
+    def _post(self, url: str, body: dict, timeout: float) -> dict:
+        """Réessaie uniquement les erreurs temporaires de surcharge."""
+        for delay in (*self.retry_delays, None):
+            try:
+                return http_json(url, method="POST", headers=self._headers(), body=body, timeout=timeout)
+            except ProviderError as exc:
+                code = str(exc)[:8]
+                if code not in ("HTTP 429", "HTTP 500", "HTTP 503", "HTTP 529"):
+                    raise
+                if delay is None:
+                    raise ProviderError("http", "Service du fournisseur surchargé. Réessayez dans quelques minutes.") from None
+                log.warning("%s : nouvelle tentative dans %s s", code, delay)
+                time.sleep(delay)
 
     def _chat_anthropic(self, model, messages, timeout, max_tokens) -> str:
         system = "\n".join(m.text for m in messages if m.role == "system")

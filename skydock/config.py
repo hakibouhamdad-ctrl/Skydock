@@ -61,6 +61,9 @@ class IslandConfig:
     # --- Comportement ---
     always_visible: bool = True        # False : visible uniquement pendant les activités
     expand_on_click: bool = True
+    expand_on_hover: bool = True
+    collapse_on_leave: bool = True
+    notch_mode: bool = False
     auto_expand_on_task: bool = False
     auto_collapse: bool = True
     auto_collapse_seconds: int = 8

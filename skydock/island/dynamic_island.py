@@ -8,7 +8,7 @@ import time
 from PyQt6.QtCore import (QEasingCurve, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer,
                           QVariantAnimation, pyqtSignal)
 from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath,
-                         QPixmap, QScreen)
+                         QPixmap, QScreen, QCursor)
 from PyQt6.QtWidgets import (QAbstractButton, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QVBoxLayout, QWidget)
 
@@ -148,6 +148,12 @@ class DynamicIsland(QWidget):
         self._progress_visible = False
         self._confirming = False
         self._observing = False
+        self._hover_opened = False
+        self._manual_collapsed = False
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(120)
+        self._hover_timer.timeout.connect(self._expand_if_still_hovered)
         self._logo = QPixmap(str(paths.asset("logo_white.png")))
         self._hwnd = 0
 
@@ -363,6 +369,7 @@ class DynamicIsland(QWidget):
                 self.focus_input()
             return
         self._expanded = True
+        self._manual_collapsed = False
         self._touch()
         self._update_visibility()
         if self._hwnd:
@@ -375,6 +382,8 @@ class DynamicIsland(QWidget):
     def collapse(self) -> None:
         if not self._expanded:
             return
+        if not self._hover_opened:
+            self._manual_collapsed = True
         self._expanded = False
         self._panel.hide()
         self._input.clearFocus()
@@ -390,6 +399,26 @@ class DynamicIsland(QWidget):
     def focus_input(self) -> None:
         if self._expanded and self.isVisible():
             self.activateWindow(); self.raise_(); self._input.setFocus()
+
+    def set_input_text(self, text: str) -> None:
+        self._input.setText(text)
+
+    def _collapse_if_cursor_gone(self) -> None:
+        if not self._expanded or self._confirming:
+            return
+        if not self._cfg.collapse_on_leave and not self._hover_opened:
+            return
+        if self._input.text().strip():
+            return
+        if not self.geometry().contains(QCursor.pos()):
+            self.collapse()
+
+    def _expand_if_still_hovered(self) -> None:
+        if not self._cfg.expand_on_hover or self._expanded or self._manual_collapsed:
+            return
+        if self.geometry().contains(QCursor.pos()):
+            self._hover_opened = True
+            self.expand(focus=False)
 
     def pill_rect(self) -> QRect:
         return self.geometry()
@@ -444,7 +473,7 @@ class DynamicIsland(QWidget):
             return 0, 0
         g = sc.geometry()
         x = g.x() + g.width() // 2 + self._cfg.offset_x - size.width() // 2
-        y = g.y() + self._cfg.offset_y
+        y = g.y() if self._cfg.notch_mode else g.y() + self._cfg.offset_y
         x = max(g.left(), min(x, g.right() - size.width() + 1))
         y = max(g.top(), min(y, g.bottom() - size.height() + 1))
         return x, y
@@ -653,10 +682,18 @@ class DynamicIsland(QWidget):
             self.collapse()
 
     def enterEvent(self, e) -> None:  # noqa: N802
-        self._touch(); super().enterEvent(e)
+        self._touch()
+        if self._cfg.expand_on_hover and not self._expanded:
+            self._hover_timer.start()
+        super().enterEvent(e)
 
     def leaveEvent(self, e) -> None:  # noqa: N802
-        self._touch(); super().leaveEvent(e)
+        self._touch(); self._hover_timer.stop()
+        if self._hover_opened:
+            QTimer.singleShot(80, self._collapse_if_cursor_gone)
+        else:
+            self._manual_collapsed = False
+        super().leaveEvent(e)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         self._touch()

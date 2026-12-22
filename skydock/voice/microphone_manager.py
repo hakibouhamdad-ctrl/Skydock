@@ -11,7 +11,7 @@ from typing import Callable, Iterator
 log = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
 BLOCK = 1600                      # 100 ms
-SPEECH_RMS = 450                  # seuil d'énergie (int16) au-dessus duquel on considère qu'on parle
+SPEECH_RMS = 200                  # seuil d'énergie (int16) au-dessus duquel on considère qu'on parle
 MIN_SPEECH_MS = 250
 
 
