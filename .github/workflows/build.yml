@@ -1,0 +1,100 @@
+name: Build Skydock
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Installer les dépendances
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Installer les composants vocaux (facultatif)
+        id: voice
+        continue-on-error: true
+        run: pip install -r requirements-voice.txt
+
+      - name: Exiger la voix dans les exécutables si elle a été installée
+        if: steps.voice.outcome == 'success'
+        shell: pwsh
+        run: '"SKYDOCK_REQUIRE_VOICE=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8'
+
+      - name: Vérifier le projet (compilation des sources)
+        run: python -m compileall -q skydock main.py tools
+
+      - name: Tests automatisés (Qt hors écran)
+        run: python -m pytest
+
+      - name: Générer les assets (icônes)
+        run: python tools/make_assets.py
+
+      - name: Build PyInstaller (dossier)
+        run: pyinstaller packaging/skydock.spec --noconfirm --clean
+
+      - name: Auto-test de l'exécutable empaqueté
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Skydock\Skydock.exe" -ArgumentList "--self-test","selftest-folder.txt" -Wait -PassThru
+          Get-Content selftest-folder.txt
+          if ($p.ExitCode -ne 0) { throw "Auto-test échoué (code $($p.ExitCode))" }
+
+      - name: Build PyInstaller (portable, fichier unique)
+        shell: pwsh
+        run: |
+          $env:SKYDOCK_ONEFILE = "1"
+          pyinstaller packaging/skydock.spec --noconfirm --clean --distpath dist --workpath build-portable
+
+      - name: Auto-test de l'exécutable portable
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Skydock Portable.exe" -ArgumentList "--self-test","selftest-portable.txt" -Wait -PassThru
+          Get-Content selftest-portable.txt
+          if ($p.ExitCode -ne 0) { throw "Auto-test portable échoué (code $($p.ExitCode))" }
+
+      - name: Installer NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Construire l'installeur
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DAPP_VERSION=0.1.0 packaging\installer.nsi
+          if (-not (Test-Path "dist\Skydock Setup.exe")) { throw "Installeur non généré" }
+
+      - name: Archive du dossier (zip)
+        shell: pwsh
+        run: Compress-Archive -Path dist\Skydock\* -DestinationPath "dist\Skydock-folder.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skydock-Setup
+          path: dist/Skydock Setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skydock-Portable
+          path: dist/Skydock Portable.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skydock-folder
+          path: dist/Skydock-folder.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selftest-reports
+          path: selftest-*.txt
