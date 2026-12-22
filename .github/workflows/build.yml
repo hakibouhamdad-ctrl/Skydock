@@ -75,6 +75,23 @@ jobs:
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DAPP_VERSION=0.1.3 packaging\installer.nsi
           if (-not (Test-Path "dist\Skydock Setup.exe")) { throw "Installeur non généré" }
 
+      - name: Auto-test de l'installation
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "SkydockInstall"
+          $p = Start-Process -FilePath "dist\Skydock Setup.exe" -ArgumentList "/S", "/D=$install" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation silencieuse échouée (code $($p.ExitCode))" }
+          $report = Join-Path $env:RUNNER_TEMP "selftest-installed.txt"
+          $p = Start-Process -FilePath (Join-Path $install "Skydock.exe") -ArgumentList @("--self-test", $report) -Wait -PassThru
+          if (-not (Test-Path $report)) { throw "L'auto-test de l'application installée n'a produit aucun rapport" }
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "Auto-test après installation échoué (code $($p.ExitCode))" }
+          if (-not (Test-Path (Join-Path $install "Uninstall.exe"))) { throw "Désinstalleur manquant" }
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          if (-not (Test-Path (Join-Path $desktop "Skydock.lnk"))) { throw "Raccourci Bureau manquant" }
+          $programs = [Environment]::GetFolderPath("Programs")
+          if (-not (Test-Path (Join-Path $programs "Skydock\Skydock.lnk"))) { throw "Raccourci menu Démarrer manquant" }
+
       - name: Archive du dossier (zip)
         shell: pwsh
         run: Compress-Archive -Path dist\Skydock\* -DestinationPath "dist\Skydock-folder.zip"

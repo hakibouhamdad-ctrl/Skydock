@@ -66,6 +66,25 @@ def test_single_instance_second_launch_detected_and_activates_first(qapp):
     assert result == [True] and hits
 
 
+def test_background_app_is_shown_when_second_instance_activates_it(qapp):
+    s = Settings(); s.first_run_done = True; s.island.always_visible = False
+    app = SkydockApp(qapp, s); app.start(show_window=False)
+    name = "SkydockTest" + str(time.time_ns())
+    first = SingleInstance(name); assert first.listen()
+    first.on_activate = app.show_island
+    second = SingleInstance(name)
+    result = []
+    t = threading.Thread(target=lambda: result.append(second.already_running()))
+    try:
+        t.start()
+        assert wait_until(qapp, lambda: app.main_window is not None and app.main_window.isVisible(), 3)
+        t.join(3)
+        assert result == [True]
+    finally:
+        first._server.close()
+        app._cleanup()
+
+
 def test_customization_live_apply_save_and_cancel_restore(qapp):
     s = Settings(); s.island.animations_enabled = False
     app = SkydockApp(qapp, s)

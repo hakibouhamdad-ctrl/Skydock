@@ -36,7 +36,8 @@ python main.py
 `.github/workflows/build.yml` (runner Windows) : installe, compile, **lance 120+ tests**, construit le dossier PyInstaller, lance
 `--self-test` sur l'exécutable produit, construit le portable (et le teste), construit l'installeur NSIS, puis publie
 `Skydock-Setup` (`Skydock Setup.exe`), `Skydock-Portable` (`Skydock Portable.exe`), `Skydock-folder` et les rapports d'auto-test
-comme artefacts de l'exécution GitHub Actions (pas comme Release GitHub).
+comme artefacts de l'exécution GitHub Actions (pas comme Release GitHub). Le setup est installé en mode silencieux en CI et son
+exécutable, ses ressources et ses raccourcis Bureau/menu Démarrer sont vérifiés avant la publication des artefacts.
 Aucun Python n'est requis pour exécuter ces fichiers.
 
 ## Architecture
